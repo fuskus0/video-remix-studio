@@ -1,0 +1,47 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Remix Studio</title><link rel="stylesheet" href="style.css"></head><body>
+<aside id="left">
+ <h1>Video Remix Studio</h1>
+ <label class="btn">Abrir vídeo<input type="file" id="videoFile" accept="video/*" hidden></label>
+ <h2>Modo</h2><div id="modes"></div>
+ <h2>Biblioteca</h2>
+ <label class="btn" id="drop">Importar o soltar imágenes<input type="file" id="imgFiles" accept="image/*" multiple hidden></label>
+ <input id="search" placeholder="Buscar por nombre">
+ <div class="row"><button id="selAll">Todas</button><button id="selNone">Ninguna</button></div>
+ <button id="delAll">Eliminar todas las imágenes</button>
+ <div id="lib"></div><small>Clic: activar. Doble clic: renombrar. ×: eliminar.</small>
+ <h2>Proyecto</h2>
+ <input id="pname" value="Mi proyecto"><select id="plist"></select>
+ <div class="row"><button id="psave">Guardar</button><button id="pdup">Duplicar</button><button id="pdel">Borrar</button></div>
+ <div class="row"><button id="pexp">Exportar JSON</button><label class="btn">Importar<input type="file" id="pimp" accept=".json" hidden></label></div>
+</aside>
+<main>
+ <div id="stage"><video id="src" playsinline></video><canvas id="out"></canvas></div>
+ <div id="bar">
+  <button id="play">Reproducir</button><button id="prev">−1 f</button><button id="next">+1 f</button>
+  <input type="range" id="seek" min="0" max="1" step="0.001" value="0"><span id="time">0.00 / 0.00</span>
+  <label>Volumen<input type="range" id="vol" min="0" max="1" step="0.05" value="1"></label>
+  <select id="rate"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select>
+  <button id="only">Solo resultado</button><button id="full">Pantalla completa</button>
+ </div>
+ <p id="status">Abre un vídeo para empezar.</p>
+</main>
+<aside id="right">
+ <div id="settings"></div>
+ <h2>Exportar</h2>
+ <label>Contenido<select id="kind"><option value="both">Original + Resultado</option><option value="only">Solo resultado</option></select></label>
+ <label>Distribución<select id="layout"><option value="h">Lado a lado</option><option value="v">Arriba y abajo</option></select></label>
+ <label>Formato<select id="fmt"><option value="mp4">MP4 (H.264 + AAC)</option><option value="webm">WebM</option></select></label>
+ <label>Resolución<select id="res"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option><option value="">Personalizada</option></select></label>
+ <label>Alto personalizado<input type="number" id="custom" value="360" min="144" max="2160" step="2"></label>
+ <label>FPS<select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+ <label>Calidad<select id="quality"><option value="3">Ligera</option><option value="8" selected>Buena</option><option value="16">Alta</option><option value="">Manual</option></select></label>
+ <label>Bitrate (Mbps)<input type="number" id="mbps" value="8" min="1" max="50"></label>
+ <label>Incluir audio<input type="checkbox" id="audio" checked></label>
+ <label>Desde (s)<input type="number" id="from" value="0" min="0" step="0.1"></label>
+ <label>Hasta (s)<input type="number" id="to" value="0" min="0" step="0.1"></label>
+ <div class="row"><button id="export">Exportar vídeo</button><button id="cancel" disabled>Cancelar</button></div>
+ <progress id="prog" max="1" value="0"></progress>
+</aside>
+<script src="lib/mediabunny.min.js"></script><script src="lib/aac-encoder.min.js"></script><script src="js/db.js"></script><script src="js/render.js"></script><script src="js/export.js"></script><script src="script.js"></script>
+</body></html>
