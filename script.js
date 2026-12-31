@@ -6,8 +6,8 @@ const SCHEMA = [
   ['minis', 'Miniaturas', 'fotograma actual', ['fotograma actual', 'momentos distintos'], ['inception']],
   ['comps', 'Composiciones por fila', 16, [4, 64], ['mosaico', 'inception']],
   ['keep', 'Visibilidad de la imagen %', 35, [10, 100], ['inception']],
-  ['style', 'Color (recoloreado)', 'neón', ['neón', 'rojo', 'verde', 'azul', 'dorado', 'rosa', 'colores del vídeo'], ['mosaico']],
-  ['glow', 'Brillo % (recoloreado)', 25, [0, 100], ['mosaico']],
+  ['style', 'Color (recoloreado)', 'colores del vídeo', ['colores del vídeo', 'neón', 'rojo', 'verde', 'azul', 'dorado', 'rosa'], ['mosaico']],
+  ['glow', 'Brillo % (recoloreado)', 0, [0, 100], ['mosaico']],
   ['per', 'Fotos por composición', '3', ['1', '2', '3', '4', '5'], ['mosaico']],
   ['pixel', 'Tamaño píxel (0 = columnas)', 0, [0, 64], ['píxel']], ['rows', 'Filas (0 = auto)', 0, [0, 120]],
   ['precision', 'Precisión', 'equilibrada', ['básica', 'equilibrada', 'detallada']],
@@ -16,8 +16,11 @@ const SCHEMA = [
   ['bg', 'Fondo', '#000000'], ['grid', 'Ver cuadrícula', false],
   'Imagen',
   ['brightness', 'Luminosidad', 100, [30, 200]], ['contrast', 'Contraste', 120, [30, 300]],
-  ['invert', 'Invertir tonos', false, null, ['ajedrez', 'píxel']],
+  ['invert', 'Invertir tonos', false, null, ['ajedrez', 'píxel', 'líneas']],
   'Modo',
+  ['linestyle', 'Color de las líneas', 'blanco y negro', ['blanco y negro', 'colores'], ['líneas']],
+  ['lines', 'Número de líneas', 1200, [100, 4000], ['líneas']], ['ldetail', 'Detalle', '160', ['96', '160', '224'], ['líneas']],
+  ['thick', 'Grosor %', 120, [40, 300], ['líneas']], ['lalpha', 'Opacidad de línea %', 65, [15, 100], ['líneas']],
   ...['Peones', 'Caballos', 'Alfiles', 'Torres', 'Reinas', 'Reyes'].map((n, i) => ['p' + i, n, true, null, ['ajedrez']]),
   ['boardA', 'Casilla 1', '#769656', null, ['ajedrez']], ['boardB', 'Casilla 2', '#b8b89a', null, ['ajedrez']],
   ['custom', 'Usar mis imágenes', false, null, ['ajedrez', 'píxel']],
@@ -56,6 +59,7 @@ function buildSettings() {
     if (!d.map) { box.insertAdjacentHTML('beforeend', `<h2>${d}</h2>`); continue; }
     const [k, name, def, opt, modes] = d;
     if (modes && !modes.includes(S.mode)) continue;
+    if (S.mode === 'líneas' && !modes && !['aspect', 'brightness', 'contrast'].includes(k)) continue;
     const label = document.createElement('label'); label.textContent = name;
     const select = typeof def === 'string' && opt;
     const el = document.createElement(select ? 'select' : 'input');
@@ -73,10 +77,11 @@ function buildSettings() {
     };
     el.title = S[k]; label.append(el); box.append(label);
   }
+  box.querySelectorAll('h2').forEach(h => { if (!h.nextElementSibling || h.nextElementSibling.tagName === 'H2') h.remove(); });
   $('modes').innerHTML = '';
-  for (const m of ['ajedrez', 'píxel', 'mosaico', 'inception']) {
+  for (const m of ['ajedrez', 'píxel', 'mosaico', 'inception', 'líneas']) {
     const b = document.createElement('button');
-    b.textContent = { ajedrez: 'Chess Mode', 'píxel': 'Pixel Mode', mosaico: 'Image Mode', inception: 'Inception Mode' }[m];
+    b.textContent = { ajedrez: 'Chess Mode', 'píxel': 'Pixel Mode', mosaico: 'Image Mode', inception: 'Inception Mode', 'líneas': 'Lines Mode' }[m];
     b.className = m === S.mode ? 'on' : '';
     b.onclick = () => { if (recorder) return; S.mode = m; buildSettings(); redraw(); };
     $('modes').append(b);

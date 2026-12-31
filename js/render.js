@@ -23,6 +23,54 @@ const Render = (() => {
     return best;
   }
 
+  // Repinta la foto entera: sus sombras y luces pasan a ser dos tonos del color elegido
+  const tints = new Map(), grays = new Map();
+  function tinted(item, hue, sat, level) {
+    const key = [item.id, hue, sat, level].join();
+    let c = tints.get(key);
+    if (c) return c;
+    let g = grays.get(item.id);
+    if (!g) {
+      const t = document.createElement('canvas'); t.width = t.height = 64;
+      const x = t.getContext('2d'); x.drawImage(item.img, 0, 0, 64, 64);
+      const d = x.getImageData(0, 0, 64, 64).data, v = new Float32Array(4096);
+      let lo = 1, hi = 0;
+      for (let i = 0; i < 4096; i++) {
+        v[i] = (.299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2]) / 255;
+        if (d[i * 4 + 3] > 20) { lo = Math.min(lo, v[i]); hi = Math.max(hi, v[i]); }
+      }
+      for (let i = 0; i < 4096; i++) v[i] = d[i * 4 + 3] > 20 ? Math.min(1, Math.max(0, (v[i] - lo) / (hi - lo || 1))) : 0;
+      grays.set(item.id, g = v);
+    }
+    const L = level / 7, dark = L * L * 82, light = 16 + L * 84;
+    c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d');
+    // rampa de 16 tonos, del oscuro al claro
+    for (let k = 0; k < 16; k++) { x.fillStyle = `hsl(${hue} ${sat}% ${dark + (light - dark) * k / 15}%)`; x.fillRect(k, 0, 1, 1); }
+    const ramp = x.getImageData(0, 0, 16, 1).data, out = x.createImageData(64, 64);
+    for (let i = 0; i < 4096; i++) {
+      const k = Math.round(g[i] * 15) * 4;
+      out.data.set(ramp.subarray(k, k + 4), i * 4);
+    }
+    x.putImageData(out, 0, 0);
+    if (tints.size > 2500) tints.clear();
+    tints.set(key, c);
+    return c;
+  }
+
+  // Tono según el estilo elegido; "vídeo" respeta el color original de la zona
+  function tone(style, L, x, r, g, b) {
+    if (style === 'neón') return [L > .5 ? Math.round((300 + x * 120) / 15) * 15 % 360 : 240, 100];
+    if (style === 'colores del vídeo') {
+      const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+      if (d < 20) return [0, 0]; // negro, blanco o gris: sin color
+      const h = max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      const sat = d / (255 - Math.abs(max + Math.min(r, g, b) - 255)) * 100;
+      return [(Math.round(h * 4) * 15 + 360) % 360, Math.round(sat / 20) * 20];
+    }
+    return [{ rojo: 0, verde: 125, azul: 215, dorado: 45, rosa: 320 }[style], 95];
+  }
+
   function shape(ctx, kind, s) {
     const h = s / 2; ctx.beginPath();
     if (kind === 'círculo') ctx.arc(0, 0, h, 0, 7);
@@ -32,12 +80,79 @@ const Render = (() => {
     ctx.fill();
   }
 
+  // Lines Mode: rectas de borde a borde; cada una se elige porque es la que más acerca el dibujo al fotograma
+  let pool = [], poolSize = '';
+  function makePool(w, h) {
+    if (poolSize === w + 'x' + h) return;
+    poolSize = w + 'x' + h; pool = [];
+    for (let n = 0; pool.length < 6000; n++) {
+      const a = rnd(n, 1) * Math.PI, x = rnd(n, 2) * w, y = rnd(n, 3) * h, dx = Math.cos(a), dy = Math.sin(a);
+      // recorta la recta infinita que pasa por (x, y) con los bordes
+      let lo = -1e9, hi = 1e9;
+      for (const [p, d, max] of [[x, dx, w], [y, dy, h]]) {
+        if (Math.abs(d) < 1e-6) continue;
+        const u = -p / d, v = (max - p) / d;
+        lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v));
+      }
+      const px = [];
+      for (let k = lo + .5; k < hi; k++) px.push(Math.min(h - 1, (y + dy * k) | 0) * w + Math.min(w - 1, (x + dx * k) | 0));
+      if (px.length > 8) pool.push({ px, x1: x + dx * lo, y1: y + dy * lo, x2: x + dx * hi, y2: y + dy * hi });
+    }
+  }
+  function lines(ctx, video, s, W, H, aspect) {
+    const bw = s.linestyle === 'blanco y negro', ch = bw ? 1 : 3;
+    const w = +s.ldetail, h = Math.max(8, Math.round(w / aspect)), N = w * h, A = s.lalpha / 100;
+    probe.width = w; probe.height = h;
+    const vw = video.videoWidth, vh = video.videoHeight, sw = Math.min(vw, vh * aspect), sh = sw / aspect;
+    pc.filter = `brightness(${s.brightness}%) contrast(${s.contrast}%)`;
+    pc.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+    const d = pc.getImageData(0, 0, w, h).data, goal = new Float32Array(N * ch);
+    for (let i = 0; i < N; i++) for (let c = 0; c < ch; c++) {
+      let v = bw ? .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2] : d[i * 4 + c];
+      if (s.invert) v = 255 - v;
+      goal[i * ch + c] = v;
+    }
+    const bg = bw ? [255] : [255, 255, 255]; // papel blanco
+    const cur = new Float32Array(N * ch);
+    for (let i = 0; i < N * ch; i++) cur[i] = bg[i % ch];
+    const css = c => bw ? `rgb(${c[0]},${c[0]},${c[0]})` : `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    makePool(w, h);
+    ctx.fillStyle = css(bg); ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = W / w * s.thick / 100; ctx.lineCap = 'butt';
+    for (let step = 0; step < s.lines; step++) {
+      let best = null, color = null, gain = 0;
+      // siempre las mismas candidatas en cada fotograma, para que no parpadee
+      for (let j = 0; j < 70; j++) {
+        const line = pool[(step * 70 + j) * 37 % pool.length], n = line.px.length, col = [];
+        let g = 0;
+        for (let c = 0; c < ch; c++) {
+          let se = 0, se2 = 0, before = 0;
+          for (let k = 0; k < n; k++) {
+            const o = line.px[k] * ch + c, e = goal[o] - cur[o] * (1 - A), q = cur[o] - goal[o];
+            se += e; se2 += e * e; before += q * q;
+          }
+          const after = v => se2 - 2 * A * v * se + n * A * A * v * v;
+          const v = bw ? 0 : Math.min(255, Math.max(0, se / (n * A)));
+          col.push(v); g += before - after(v);
+        }
+        if (g > gain) { gain = g; best = line; color = col; }
+      }
+      if (!best) continue;
+      for (const p of best.px) for (let c = 0; c < ch; c++) cur[p * ch + c] += A * (color[c] - cur[p * ch + c]);
+      const fx = W / w, fy = H / h;
+      ctx.globalAlpha = A; ctx.strokeStyle = css(color);
+      ctx.beginPath(); ctx.moveTo(best.x1 * fx, best.y1 * fy); ctx.lineTo(best.x2 * fx, best.y2 * fy); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
   function draw(canvas, video, s, assets, time, width) {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw) return;
     const aspect = s.aspect === 'original' ? vw / vh : s.aspect.split(':').reduce((a, b) => a / b);
     const W = Math.round(width / 2) * 2, H = Math.round(W / aspect / 2) * 2;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; sig = ''; }
+    if (s.mode === 'líneas') { sig = ''; return lines(canvas.getContext('2d'), video, s, W, H, aspect); }
     const mosaic = s.mode === 'mosaico', inc = s.mode === 'inception', recolor = inc || (mosaic && s.sub === 'recoloreado'), n = mosaic ? +s.per : 1, q = mosaic ? 2 : 1;
     const detail = { 'básica': .6, 'equilibrada': 1, 'detallada': 1.6 }[s.precision];
     let base = mosaic || inc ? s.comps : s.cols;
@@ -155,6 +270,11 @@ const Render = (() => {
       const alpha = s.opacity / 100 * (a === 'fundido' ? 1 - k : 1);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = color;
+      let art = item && item.img, shine = 0;
+      if (art && mosaic && recolor) {
+        const [hue, sat] = tone(s.style, l, x / cols, r, g, b);
+        art = tinted(item, hue, sat, Math.round(l * 7)); shine = s.glow / 100 * l * l;
+      }
       if (item && item.img) {
         // En Image Mode se amplía la foto girada para que no queden huecos
         const rad = angle * Math.PI / 180;
@@ -162,9 +282,14 @@ const Render = (() => {
         const grow = tile ? (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))) * (1 + s.overlap / 100) : 1;
         const w = (tile ? cw - gap + .5 : size) * grow, h = (tile ? ch - gap + .5 : size) * grow;
         // Recoloreado: color de la zona debajo y la imagen encima, tenue, para que se siga reconociendo
-        if (recolor) { ctx.fillRect(-w / 2, -h / 2, w, h); ctx.globalAlpha = alpha * s.keep / 100; }
-        ctx.drawImage(item.img, -w / 2, -h / 2, w, h);
-        if (over) {
+        if (inc) { ctx.fillRect(-w / 2, -h / 2, w, h); ctx.globalAlpha = alpha * s.keep / 100; }
+        ctx.drawImage(art, -w / 2, -h / 2, w, h);
+        if (shine > 0) { // brillo: se suma luz encima, más en las zonas claras
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = alpha * shine;
+          ctx.drawImage(art, -w * .6, -h * .6, w * 1.2, h * 1.2);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        if (over && !(mosaic && recolor)) {
           ctx.globalAlpha = alpha * s.fusion / 100; ctx.globalCompositeOperation = s.blend;
           ctx.drawImage(over.img, -w / 2, -h / 2, w, h);
           ctx.globalCompositeOperation = 'source-over';
@@ -183,5 +308,5 @@ const Render = (() => {
       if (s.grid && x % n === 0 && y % n === 0) { ctx.strokeStyle = '#8886'; ctx.strokeRect(X, Y, cw * n, ch * n); }
     }
   }
-  return { draw, setFrames: f => frames = f, reset: () => { sig = ''; cache.clear(); } };
+  return { draw, setFrames: f => frames = f, reset: () => { sig = ''; cache.clear(); tints.clear(); grays.clear(); } };
 })();
